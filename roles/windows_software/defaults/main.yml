@@ -1,3 +1,5 @@
-#SPDX-License-Identifier: MIT-0
 ---
-# defaults file for roles/windows_software
+windows_software_packages:
+  - googlechrome
+  - firefox
+  - vlc

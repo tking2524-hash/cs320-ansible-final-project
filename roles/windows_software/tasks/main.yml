@@ -1,3 +1,53 @@
-#SPDX-License-Identifier: MIT-0
 ---
-# tasks file for roles/windows_software
+- name: Ensure Chocolatey is installed
+  chocolatey.chocolatey.win_chocolatey:
+    name: chocolatey
+    state: present
+
+- name: Install required Windows applications
+  chocolatey.chocolatey.win_chocolatey:
+    name: "{{ item }}"
+    state: present
+    timeout: 3600
+  loop: "{{ windows_software_packages }}"
+  register: software_installation
+
+- name: Display installation results
+  ansible.builtin.debug:
+    msg: "{{ item.item }} installation completed"
+  loop: "{{ software_installation.results }}"
+
+- name: Check whether Windows requires a reboot
+  ansible.windows.win_powershell:
+    script: |
+      $Ansible.Changed = $false
+      $pending = (
+        (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') -or
+        (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired') -or
+        ($null -ne (Get-ItemPropertyValue -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' -Name PendingFileRenameOperations -ErrorAction SilentlyContinue))
+      )
+      $Ansible.Result = [bool]$pending
+  register: software_reboot
+
+- name: Reboot Windows if required
+  ansible.windows.win_reboot:
+    reboot_timeout: 1800
+    post_reboot_delay: 60
+  when: software_reboot.result | bool
+
+- name: Verify installed applications
+  ansible.windows.win_powershell:
+    script: |
+      $Ansible.Changed = $false
+      Get-ItemProperty `
+        HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*, `
+        HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\* |
+        Where-Object {
+          $_.DisplayName -match 'Google Chrome|Mozilla Firefox|VLC media player|Microsoft 365'
+        } |
+        Select-Object DisplayName, DisplayVersion
+  register: installed_software
+
+- name: Display installed applications
+  ansible.builtin.debug:
+    var: installed_software.output

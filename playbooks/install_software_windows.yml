@@ -1,0 +1,7 @@
+---
+- name: Install required Windows software
+  hosts: windows
+  gather_facts: false
+
+  roles:
+    - windows_software
