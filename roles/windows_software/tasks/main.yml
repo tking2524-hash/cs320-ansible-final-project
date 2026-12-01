@@ -17,6 +17,9 @@
     msg: "{{ item.item }} installation completed"
   loop: "{{ software_installation.results }}"
 
+- name: Install Microsoft 365
+  ansible.builtin.import_tasks: microsoft365.yml
+
 - name: Check whether Windows requires a reboot
   ansible.windows.win_powershell:
     script: |

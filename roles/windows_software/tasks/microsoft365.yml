@@ -1,0 +1,57 @@
+---
+- name: Check whether Microsoft 365 is installed
+  ansible.windows.win_powershell:
+    script: |
+      $Ansible.Changed = $false
+      $office = Get-ItemProperty `
+        -Path 'HKLM:\SOFTWARE\Microsoft\Office\ClickToRun\Configuration' `
+        -ErrorAction SilentlyContinue
+      $Ansible.Result = [bool](
+        $office.ProductReleaseIds -match 'O365ProPlusRetail'
+      )
+  register: office_installed
+
+- name: Check for Office Deployment Tool
+  ansible.windows.win_stat:
+    path: 'C:\ODT\setup.exe'
+  register: odt_setup
+  when: not (office_installed.result | bool)
+
+- name: Verify Office Deployment Tool is available
+  ansible.builtin.assert:
+    that:
+      - odt_setup.stat.exists
+    fail_msg: "Extract the Office Deployment Tool into C:\\ODT first."
+  when: not (office_installed.result | bool)
+
+- name: Copy Microsoft 365 configuration template
+  ansible.windows.win_template:
+    src: office_configuration.xml.j2
+    dest: 'C:\ODT\configuration.xml'
+  when: not (office_installed.result | bool)
+
+- name: Install Microsoft 365 silently
+  ansible.windows.win_command:
+    cmd: 'C:\ODT\setup.exe /configure C:\ODT\configuration.xml'
+  become: true
+  become_method: runas
+  become_user: SYSTEM
+  register: office_installation
+  when: not (office_installed.result | bool)
+
+- name: Verify Microsoft 365 installation
+  ansible.windows.win_powershell:
+    script: |
+      $Ansible.Changed = $false
+      $office = Get-ItemProperty `
+        -Path 'HKLM:\SOFTWARE\Microsoft\Office\ClickToRun\Configuration' `
+        -ErrorAction Stop
+      if ($office.ProductReleaseIds -notmatch 'O365ProPlusRetail') {
+        throw "Microsoft 365 Apps for enterprise was not detected."
+      }
+      $office | Select-Object ProductReleaseIds, VersionToReport, Platform
+  register: office_verification
+
+- name: Display Microsoft 365 installation details
+  ansible.builtin.debug:
+    var: office_verification.output
