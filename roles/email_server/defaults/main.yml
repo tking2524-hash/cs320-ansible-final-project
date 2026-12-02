@@ -1,3 +1,5 @@
-#SPDX-License-Identifier: MIT-0
 ---
-# defaults file for roles/email_server
+email_server_hostname: mail.finalproject.test
+email_local_user: finalmail
+email_test_subject: "CS320 Ansible Final Project"
+email_test_body: "Postfix local email delivery successful."

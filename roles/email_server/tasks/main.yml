@@ -1,3 +1,120 @@
-#SPDX-License-Identifier: MIT-0
 ---
-# tasks file for roles/email_server
+- name: Install Postfix email server
+  ansible.builtin.dnf:
+    name: postfix
+    state: present
+
+- name: Create local email account
+  ansible.builtin.user:
+    name: "{{ email_local_user }}"
+    comment: "CS320 Final Project Email Account"
+    create_home: true
+    shell: /sbin/nologin
+    password_lock: true
+    state: present
+
+- name: Configure Postfix for local email delivery
+  ansible.builtin.lineinfile:
+    path: /etc/postfix/main.cf
+    regexp: "^\\s*{{ item.key }}\\s*="
+    line: "{{ item.key }} = {{ item.value }}"
+    backup: true
+  loop:
+    - key: myhostname
+      value: "{{ email_server_hostname }}"
+    - key: inet_interfaces
+      value: loopback-only
+    - key: mydestination
+      value: "$myhostname, localhost.localdomain, localhost"
+    - key: mynetworks
+      value: "127.0.0.0/8, [::1]/128"
+    - key: mail_spool_directory
+      value: /var/spool/mail
+    - key: home_mailbox
+      value: ""
+    - key: default_transport
+      value: "error:External delivery disabled"
+    - key: relay_transport
+      value: "error:External relay disabled"
+  notify: Restart Postfix
+
+- name: Restore SELinux contexts for Postfix
+  ansible.builtin.command:
+    cmd: "restorecon -Rv {{ item }}"
+  loop:
+    - /var/lib/postfix
+    - /var/spool/postfix
+    - /etc/postfix
+  register: postfix_selinux_restore
+  changed_when: >
+    (postfix_selinux_restore.stdout | length > 0) or
+    (postfix_selinux_restore.stderr | length > 0)
+
+- name: Validate Postfix configuration
+  ansible.builtin.command: postfix check
+  changed_when: false
+
+- name: Enable and start Postfix
+  ansible.builtin.service:
+    name: postfix
+    state: started
+    enabled: true
+
+- name: Apply pending Postfix configuration changes
+  ansible.builtin.meta: flush_handlers
+
+- name: Check for existing test email
+  ansible.builtin.command:
+    argv:
+      - grep
+      - -Fq
+      - "{{ email_test_body }}"
+      - "/var/spool/mail/{{ email_local_user }}"
+  register: existing_email
+  changed_when: false
+  failed_when: existing_email.rc not in [0, 1, 2]
+
+- name: Send local test email
+  ansible.builtin.command:
+    argv:
+      - /usr/sbin/sendmail
+      - "{{ email_local_user }}@localhost"
+    stdin: |
+      From: root@localhost
+      To: {{ email_local_user }}@localhost
+      Subject: {{ email_test_subject }}
+
+      {{ email_test_body }}
+  when: existing_email.rc != 0
+
+- name: Verify successful local email delivery
+  ansible.builtin.command:
+    argv:
+      - grep
+      - -F
+      - "{{ email_test_body }}"
+      - "/var/spool/mail/{{ email_local_user }}"
+  register: email_delivery
+  changed_when: false
+  retries: 10
+  delay: 3
+  until: email_delivery.rc == 0
+
+- name: Verify Postfix service status
+  ansible.builtin.command: systemctl is-active postfix
+  register: postfix_status
+  changed_when: false
+
+- name: Verify Postfix automatic startup
+  ansible.builtin.command: systemctl is-enabled postfix
+  register: postfix_enabled
+  changed_when: false
+
+- name: Display email server verification
+  ansible.builtin.debug:
+    msg:
+      - "Postfix service: {{ postfix_status.stdout }}"
+      - "Automatic startup: {{ postfix_enabled.stdout }}"
+      - "Local email account: {{ email_local_user }}"
+      - "Email delivery: {{ email_delivery.stdout }}"
+      - "Local email server verified successfully."

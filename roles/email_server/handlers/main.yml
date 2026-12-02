@@ -1,3 +1,5 @@
-#SPDX-License-Identifier: MIT-0
 ---
-# handlers file for roles/email_server
+- name: Restart Postfix
+  ansible.builtin.service:
+    name: postfix
+    state: restarted
