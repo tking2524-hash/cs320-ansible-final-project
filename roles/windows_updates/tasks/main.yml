@@ -1,3 +1,104 @@
-#SPDX-License-Identifier: MIT-0
 ---
-# tasks file for roles/windows_updates
+- name: Record Windows boot time before updates
+  ansible.windows.win_powershell:
+    error_action: stop
+    script: |
+      $Ansible.Changed = $false
+      $os = Get-CimInstance Win32_OperatingSystem
+      $os.LastBootUpTime.ToString("o")
+  register: boot_time_before
+
+- name: Search for available Windows updates
+  ansible.windows.win_updates:
+    category_names: "{{ windows_update_categories }}"
+    state: searched
+  register: available_updates
+
+- name: Display available updates
+  ansible.builtin.debug:
+    msg:
+      - "Available updates: {{ available_updates.found_update_count }}"
+      - "{{ available_updates.updates }}"
+
+- name: Install Windows updates and reboot when required
+  ansible.windows.win_updates:
+    category_names: "{{ windows_update_categories }}"
+    state: installed
+    reboot: true
+    reboot_timeout: "{{ windows_update_reboot_timeout }}"
+  register: update_results
+
+- name: Display Windows update installation results
+  ansible.builtin.debug:
+    msg:
+      - "Updates found: {{ update_results.found_update_count }}"
+      - "Updates installed: {{ update_results.installed_update_count }}"
+      - "Failed updates: {{ update_results.failed_update_count }}"
+      - "Windows rebooted: {{ update_results.rebooted }}"
+      - "Reboot still required: {{ update_results.reboot_required }}"
+
+- name: Wait for Windows to become available
+  ansible.builtin.wait_for_connection:
+    timeout: "{{ windows_update_connection_timeout }}"
+
+- name: Verify Windows connectivity
+  ansible.windows.win_ping:
+
+- name: Record Windows boot time after updates
+  ansible.windows.win_powershell:
+    error_action: stop
+    script: |
+      $Ansible.Changed = $false
+      $os = Get-CimInstance Win32_OperatingSystem
+      $os.LastBootUpTime.ToString("o")
+  register: boot_time_after
+
+- name: Display reboot verification
+  ansible.builtin.debug:
+    msg:
+      - "Boot time before: {{ boot_time_before.output[0] }}"
+      - "Boot time after: {{ boot_time_after.output[0] }}"
+      - "Reboot detected: {{ boot_time_before.output[0] != boot_time_after.output[0] }}"
+
+- name: Verify BitLocker protection after updates
+  ansible.windows.win_powershell:
+    error_action: stop
+    script: |
+      $Ansible.Changed = $false
+      $volume = Get-BitLockerVolume -MountPoint "C:"
+
+      $volume | Select-Object MountPoint,
+        VolumeStatus,
+        ProtectionStatus,
+        EncryptionPercentage
+
+      if ($volume.ProtectionStatus -ne 'On') {
+        throw "BitLocker protection is not enabled."
+      }
+  register: bitlocker_after_updates
+
+- name: Display BitLocker verification
+  ansible.builtin.debug:
+    var: bitlocker_after_updates.output
+
+- name: Check for remaining Windows updates
+  ansible.windows.win_updates:
+    category_names: "{{ windows_update_categories }}"
+    state: searched
+  register: remaining_updates
+
+- name: Display final Windows update status
+  ansible.builtin.debug:
+    msg:
+      - "Remaining updates: {{ remaining_updates.found_update_count }}"
+      - "Failed updates: {{ update_results.failed_update_count }}"
+      - "Windows connectivity verified successfully."
+
+- name: Verify Windows update completion
+  ansible.builtin.assert:
+    that:
+      - update_results.failed_update_count == 0
+      - not update_results.reboot_required
+      - remaining_updates.found_update_count == 0
+    success_msg: "Windows updates completed successfully."
+    fail_msg: "Windows requires additional update troubleshooting."

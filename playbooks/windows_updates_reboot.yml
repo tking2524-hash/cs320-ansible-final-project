@@ -1,0 +1,7 @@
+---
+- name: Install Windows updates and manage reboots
+  hosts: windows
+  gather_facts: false
+
+  roles:
+    - windows_updates

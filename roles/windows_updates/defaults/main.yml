@@ -1,3 +1,10 @@
-#SPDX-License-Identifier: MIT-0
 ---
-# defaults file for roles/windows_updates
+windows_update_categories:
+  - CriticalUpdates
+  - SecurityUpdates
+  - UpdateRollups
+  - Updates
+  - DefinitionUpdates
+
+windows_update_reboot_timeout: 3600
+windows_update_connection_timeout: 600
