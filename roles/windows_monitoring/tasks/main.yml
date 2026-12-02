@@ -1,3 +1,89 @@
-#SPDX-License-Identifier: MIT-0
 ---
-# tasks file for roles/windows_monitoring
+- name: Collect CPU information and utilization
+  ansible.windows.win_powershell:
+    error_action: stop
+    script: |
+      $Ansible.Changed = $false
+
+      Get-CimInstance Win32_Processor |
+        Select-Object Name,
+          NumberOfCores,
+          NumberOfLogicalProcessors,
+          LoadPercentage
+  register: cpu_info
+
+- name: Display CPU monitoring results
+  ansible.builtin.debug:
+    var: cpu_info.output
+
+- name: Collect memory utilization
+  ansible.windows.win_powershell:
+    error_action: stop
+    script: |
+      $Ansible.Changed = $false
+
+      $os = Get-CimInstance Win32_OperatingSystem
+      $total = $os.TotalVisibleMemorySize
+      $free = $os.FreePhysicalMemory
+      $used = $total - $free
+
+      [PSCustomObject]@{
+        TotalGB = [math]::Round($total / 1MB, 2)
+        UsedGB = [math]::Round($used / 1MB, 2)
+        FreeGB = [math]::Round($free / 1MB, 2)
+        UtilizationPercent = [math]::Round(
+          ($used / $total) * 100, 2
+        )
+      }
+  register: memory_info
+
+- name: Display memory monitoring results
+  ansible.builtin.debug:
+    var: memory_info.output
+
+- name: Collect disk utilization
+  ansible.windows.win_powershell:
+    error_action: stop
+    script: |
+      $Ansible.Changed = $false
+
+      Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3" |
+        Where-Object { $_.Size -gt 0 } |
+        ForEach-Object {
+          [PSCustomObject]@{
+            Drive = $_.DeviceID
+            TotalGB = [math]::Round($_.Size / 1GB, 2)
+            UsedGB = [math]::Round(
+              ($_.Size - $_.FreeSpace) / 1GB, 2
+            )
+            FreeGB = [math]::Round($_.FreeSpace / 1GB, 2)
+            UtilizationPercent = [math]::Round(
+              (($_.Size - $_.FreeSpace) / $_.Size) * 100, 2
+            )
+          }
+        }
+  register: disk_info
+
+- name: Display disk monitoring results
+  ansible.builtin.debug:
+    var: disk_info.output
+
+- name: Display CPU utilization warnings
+  ansible.builtin.debug:
+    msg: "WARNING: CPU utilization is {{ item.LoadPercentage }}%"
+  loop: "{{ cpu_info.output }}"
+  when:
+    - item.LoadPercentage is not none
+    - (item.LoadPercentage | float) >= (windows_monitoring_cpu_warning | float)
+
+- name: Display memory utilization warnings
+  ansible.builtin.debug:
+    msg: "WARNING: Memory utilization is {{ item.UtilizationPercent }}%"
+  loop: "{{ memory_info.output }}"
+  when: (item.UtilizationPercent | float) >= (windows_monitoring_memory_warning | float)
+
+- name: Display disk utilization warnings
+  ansible.builtin.debug:
+    msg: "WARNING: Drive {{ item.Drive }} utilization is {{ item.UtilizationPercent }}%"
+  loop: "{{ disk_info.output }}"
+  when: (item.UtilizationPercent | float) >= (windows_monitoring_disk_warning | float)

@@ -1,0 +1,7 @@
+---
+- name: Monitor Windows system resources
+  hosts: windows
+  gather_facts: false
+
+  roles:
+    - windows_monitoring

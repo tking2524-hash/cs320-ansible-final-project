@@ -1,3 +1,4 @@
-#SPDX-License-Identifier: MIT-0
 ---
-# defaults file for roles/windows_monitoring
+windows_monitoring_cpu_warning: 80
+windows_monitoring_memory_warning: 80
+windows_monitoring_disk_warning: 85
