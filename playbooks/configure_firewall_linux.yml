@@ -1,0 +1,8 @@
+---
+- name: Configure Linux firewall for NGINX
+  hosts: linux
+  become: true
+  gather_facts: true
+
+  roles:
+    - linux_firewall

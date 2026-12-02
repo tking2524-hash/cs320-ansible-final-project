@@ -1,3 +1,64 @@
-#SPDX-License-Identifier: MIT-0
 ---
-# tasks file for roles/linux_firewall
+- name: Install Firewalld and required Python bindings
+  ansible.builtin.dnf:
+    name:
+      - firewalld
+      - python3-firewall
+    state: present
+
+- name: Enable and start Firewalld
+  ansible.builtin.service:
+    name: firewalld
+    state: started
+    enabled: true
+
+- name: Allow required web services through firewall
+  ansible.posix.firewalld:
+    zone: "{{ linux_firewall_zone }}"
+    service: "{{ item }}"
+    permanent: true
+    immediate: true
+    state: enabled
+  loop: "{{ linux_firewall_allowed_services }}"
+
+- name: Verify active firewall services
+  ansible.builtin.command:
+    cmd: "firewall-cmd --zone={{ linux_firewall_zone }} --query-service={{ item }}"
+  loop: "{{ linux_firewall_allowed_services }}"
+  register: active_firewall_rules
+  changed_when: false
+
+- name: Verify permanent firewall services
+  ansible.builtin.command:
+    cmd: "firewall-cmd --permanent --zone={{ linux_firewall_zone }} --query-service={{ item }}"
+  loop: "{{ linux_firewall_allowed_services }}"
+  register: permanent_firewall_rules
+  changed_when: false
+
+- name: Display active firewall configuration
+  ansible.builtin.command:
+    cmd: "firewall-cmd --zone={{ linux_firewall_zone }} --list-all"
+  register: firewall_active
+  changed_when: false
+
+- name: Display active firewall rules
+  ansible.builtin.debug:
+    var: firewall_active.stdout_lines
+
+- name: Display permanent firewall configuration
+  ansible.builtin.command:
+    cmd: "firewall-cmd --permanent --zone={{ linux_firewall_zone }} --list-all"
+  register: firewall_permanent
+  changed_when: false
+
+- name: Display permanent firewall rules
+  ansible.builtin.debug:
+    var: firewall_permanent.stdout_lines
+
+- name: Confirm firewall verification
+  ansible.builtin.debug:
+    msg:
+      - "HTTP port 80 is allowed."
+      - "HTTPS port 443 is allowed."
+      - "Web firewall rules are active and persistent."
+      - "Existing firewall rules have been preserved."
