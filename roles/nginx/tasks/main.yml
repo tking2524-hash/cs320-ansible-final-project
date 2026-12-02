@@ -1,3 +1,101 @@
-#SPDX-License-Identifier: MIT-0
 ---
-# tasks file for roles/nginx
+- name: Install NGINX and certificate dependencies
+  ansible.builtin.dnf:
+    name:
+      - nginx
+      - openssl
+      - python3-cryptography
+    state: present
+
+- name: Generate TLS private key
+  community.crypto.openssl_privatekey:
+    path: "{{ nginx_ssl_private_key }}"
+    size: 2048
+    type: RSA
+    owner: root
+    group: root
+    mode: '0600'
+  notify: Reload NGINX
+
+- name: Generate certificate signing request
+  community.crypto.openssl_csr:
+    path: "{{ nginx_ssl_csr }}"
+    privatekey_path: "{{ nginx_ssl_private_key }}"
+    common_name: "{{ nginx_server_name }}"
+    subject_alt_name:
+      - "IP:{{ nginx_server_name }}"
+      - "DNS:{{ ansible_facts.hostname }}"
+      - "DNS:localhost"
+
+- name: Generate self-signed TLS certificate
+  community.crypto.x509_certificate:
+    path: "{{ nginx_ssl_certificate }}"
+    privatekey_path: "{{ nginx_ssl_private_key }}"
+    csr_path: "{{ nginx_ssl_csr }}"
+    provider: selfsigned
+    selfsigned_not_after: "+365d"
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Reload NGINX
+
+- name: Deploy custom final project webpage
+  ansible.builtin.template:
+    src: index.html.j2
+    dest: "{{ nginx_document_root }}/index.html"
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Deploy NGINX HTTP and HTTPS configuration
+  ansible.builtin.template:
+    src: final-project.conf.j2
+    dest: /etc/nginx/conf.d/final-project.conf
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Reload NGINX
+
+- name: Validate NGINX configuration
+  ansible.builtin.command: nginx -t
+  changed_when: false
+
+- name: Enable and start NGINX
+  ansible.builtin.service:
+    name: nginx
+    enabled: true
+    state: started
+
+- name: Apply pending configuration changes
+  ansible.builtin.meta: flush_handlers
+
+- name: Verify local HTTP access
+  ansible.builtin.uri:
+    url: "http://{{ nginx_server_name }}"
+    status_code: 200
+    return_content: true
+    use_proxy: false
+  register: nginx_http_result
+
+- name: Verify local HTTPS access
+  ansible.builtin.uri:
+    url: "https://{{ nginx_server_name }}"
+    status_code: 200
+    validate_certs: false
+    return_content: true
+    use_proxy: false
+  register: nginx_https_result
+
+- name: Verify custom webpage content
+  ansible.builtin.assert:
+    that:
+      - nginx_project_title in nginx_http_result.content
+      - nginx_project_title in nginx_https_result.content
+    success_msg: "Custom webpage verified over HTTP and HTTPS."
+
+- name: Display NGINX verification results
+  ansible.builtin.debug:
+    msg:
+      - "NGINX HTTP status: {{ nginx_http_result.status }}"
+      - "NGINX HTTPS status: {{ nginx_https_result.status }}"
+      - "Custom final project webpage verified."

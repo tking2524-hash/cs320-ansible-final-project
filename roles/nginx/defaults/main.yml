@@ -1,3 +1,13 @@
-#SPDX-License-Identifier: MIT-0
 ---
-# defaults file for roles/nginx
+nginx_server_name: "10.2.37.97"
+nginx_http_port: 80
+nginx_https_port: 443
+nginx_document_root: /usr/share/nginx/html
+
+nginx_project_title: "CS320 Ansible Final Project"
+nginx_student_name: "Tina King"
+nginx_college_name: "Bay Mills Community College"
+
+nginx_ssl_certificate: /etc/pki/tls/certs/final-project.crt
+nginx_ssl_private_key: /etc/pki/tls/private/final-project.key
+nginx_ssl_csr: /etc/pki/tls/certs/final-project.csr

@@ -1,0 +1,21 @@
+server {
+    listen {{ nginx_http_port }};
+    listen {{ nginx_https_port }} ssl;
+
+    server_name {{ nginx_server_name }} localhost;
+
+    root {{ nginx_document_root }};
+    index index.html;
+
+    ssl_certificate {{ nginx_ssl_certificate }};
+    ssl_certificate_key {{ nginx_ssl_private_key }};
+
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+
+    access_log /var/log/nginx/final-project-access.log;
+    error_log /var/log/nginx/final-project-error.log;
+}

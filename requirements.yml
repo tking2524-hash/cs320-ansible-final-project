@@ -1,0 +1,9 @@
+---
+collections:
+  - name: ansible.windows
+  - name: community.windows
+  - name: chocolatey.chocolatey
+  - name: ansible.posix
+  - name: community.general
+  - name: community.crypto
+
