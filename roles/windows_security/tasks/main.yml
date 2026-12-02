@@ -1,3 +1,105 @@
-#SPDX-License-Identifier: MIT-0
 ---
-# tasks file for roles/windows_security
+- name: Configure WinRM HTTPS firewall rule
+  community.windows.win_firewall_rule:
+    name: "{{ windows_firewall_rule_name }}"
+    localport: "{{ windows_firewall_port }}"
+    remoteip: "{{ windows_firewall_remote_ips }}"
+    action: allow
+    direction: in
+    protocol: tcp
+    profiles:
+      - domain
+      - private
+      - public
+    enabled: true
+    state: present
+
+- name: Enable Windows Firewall on all profiles
+  ansible.windows.win_firewall:
+    state: enabled
+    profiles: "{{ windows_firewall_profiles }}"
+
+- name: Enable Microsoft Defender real-time protection
+  ansible.windows.win_powershell:
+    error_action: stop
+    script: |
+      $Ansible.Changed = $false
+      $status = Get-MpComputerStatus
+
+      if (-not $status.RealTimeProtectionEnabled) {
+        Set-MpPreference -DisableRealtimeMonitoring $false
+        $Ansible.Changed = $true
+      }
+
+- name: Verify Microsoft Defender protection
+  ansible.windows.win_powershell:
+    error_action: stop
+    script: |
+      $Ansible.Changed = $false
+      $status = Get-MpComputerStatus
+
+      $status | Select-Object AntivirusEnabled,
+        RealTimeProtectionEnabled,
+        AMServiceEnabled,
+        AntivirusSignatureLastUpdated
+
+      if (-not $status.RealTimeProtectionEnabled) {
+        throw "Defender real-time protection is not enabled."
+      }
+  register: defender_status
+
+- name: Display Microsoft Defender status
+  ansible.builtin.debug:
+    var: defender_status.output
+
+- name: Verify Windows Firewall profiles
+  ansible.windows.win_powershell:
+    error_action: stop
+    script: |
+      $Ansible.Changed = $false
+      $profiles = Get-NetFirewallProfile -PolicyStore ActiveStore
+      $profiles | Select-Object Name, Enabled
+
+      if ($profiles | Where-Object { -not $_.Enabled }) {
+        throw "One or more firewall profiles are disabled."
+      }
+  register: firewall_status
+
+- name: Display Windows Firewall status
+  ansible.builtin.debug:
+    var: firewall_status.output
+
+- name: Verify WinRM HTTPS firewall rule
+  ansible.windows.win_powershell:
+    error_action: stop
+    parameters:
+      RuleName: "{{ windows_firewall_rule_name }}"
+    script: |
+      param([string]$RuleName)
+
+      $Ansible.Changed = $false
+      $rule = Get-NetFirewallRule `
+        -PolicyStore ActiveStore `
+        -DisplayName $RuleName
+
+      $rule | Select-Object DisplayName, Enabled,
+        Direction, Action, Profile
+
+      $rule | Get-NetFirewallPortFilter |
+        Select-Object Protocol, LocalPort
+
+      $rule | Get-NetFirewallAddressFilter |
+        Select-Object RemoteAddress
+
+      if (-not ($rule | Where-Object {
+        $_.Enabled -eq 'True' -and
+        $_.Action -eq 'Allow' -and
+        $_.Direction -eq 'Inbound'
+      })) {
+        throw "Required firewall rule is not active."
+      }
+  register: firewall_rule_status
+
+- name: Display firewall rule verification
+  ansible.builtin.debug:
+    var: firewall_rule_status.output

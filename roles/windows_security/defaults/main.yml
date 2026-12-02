@@ -1,3 +1,9 @@
-#SPDX-License-Identifier: MIT-0
 ---
-# defaults file for roles/windows_security
+windows_firewall_profiles:
+  - Domain
+  - Private
+  - Public
+
+windows_firewall_rule_name: "Ansible WinRM HTTPS"
+windows_firewall_port: 5986
+windows_firewall_remote_ips: "10.2.37.97,172.24.224.0/20"

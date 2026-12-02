@@ -1,0 +1,7 @@
+---
+- name: Configure Windows security settings
+  hosts: windows
+  gather_facts: false
+
+  roles:
+    - windows_security
