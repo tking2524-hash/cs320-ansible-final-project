@@ -1,3 +1,111 @@
-#SPDX-License-Identifier: MIT-0
 ---
-# tasks file for roles/freeradius
+- name: Install FreeRADIUS and authentication utilities
+  ansible.builtin.dnf:
+    name:
+      - freeradius
+      - freeradius-utils
+    state: present
+
+- name: Configure local RADIUS client
+  ansible.builtin.template:
+    src: clients.conf.j2
+    dest: /etc/raddb/clients.conf
+    owner: root
+    group: radiusd
+    mode: '0640'
+  no_log: true
+  diff: false
+  notify: Restart FreeRADIUS
+
+- name: Configure local RADIUS authentication account
+  ansible.builtin.lineinfile:
+    path: /etc/raddb/mods-config/files/authorize
+    regexp: "^{{ radius_test_user }}\\s+"
+    line: '{{ radius_test_user }} Cleartext-Password := "{{ radius_test_password }}"'
+    insertbefore: BOF
+    owner: root
+    group: radiusd
+    mode: '0640'
+  no_log: true
+  diff: false
+  notify: Restart FreeRADIUS
+
+- name: Install FreeRADIUS and authentication utilities
+  ansible.builtin.dnf:
+    name:
+      - freeradius
+      - freeradius-utils
+      - openssl
+      - make
+    state: present
+
+- name: Generate FreeRADIUS lab TLS certificates
+  ansible.builtin.command:
+    cmd: /bin/bash ./bootstrap
+    chdir: /etc/raddb/certs
+    creates: /etc/raddb/certs/server.pem
+  no_log: true
+  notify: Restart FreeRADIUS
+
+- name: Restore FreeRADIUS SELinux contexts
+  ansible.builtin.command: restorecon -Rv /etc/raddb
+  register: radius_selinux
+  changed_when: >
+    (radius_selinux.stdout | length > 0) or
+    (radius_selinux.stderr | length > 0)
+
+- name: Validate FreeRADIUS configuration
+  ansible.builtin.command: radiusd -XC
+  changed_when: false
+  no_log: true
+
+- name: Enable and start FreeRADIUS
+  ansible.builtin.service:
+    name: radiusd
+    state: started
+    enabled: true
+
+- name: Apply pending FreeRADIUS configuration changes
+  ansible.builtin.meta: flush_handlers
+
+- name: Test RADIUS user authentication
+  ansible.builtin.command:
+    argv:
+      - radtest
+      - "{{ radius_test_user }}"
+      - "{{ radius_test_password }}"
+      - "{{ radius_client_ip }}:{{ radius_auth_port }}"
+      - "0"
+      - "{{ radius_shared_secret }}"
+  register: radius_authentication
+  changed_when: false
+  no_log: true
+  failed_when: >
+    radius_authentication.rc != 0 or
+    'Access-Accept' not in radius_authentication.stdout
+
+- name: Display safe authentication result
+  ansible.builtin.debug:
+    msg:
+      - "RADIUS server: {{ radius_client_ip }}"
+      - "Authentication port: {{ radius_auth_port }}"
+      - "Authentication user: {{ radius_test_user }}"
+      - "Authentication response: Access-Accept"
+      - "RADIUS authentication successful."
+
+- name: Verify FreeRADIUS service status
+  ansible.builtin.command: systemctl is-active radiusd
+  register: radius_status
+  changed_when: false
+
+- name: Verify FreeRADIUS automatic startup
+  ansible.builtin.command: systemctl is-enabled radiusd
+  register: radius_enabled
+  changed_when: false
+
+- name: Display FreeRADIUS service verification
+  ansible.builtin.debug:
+    msg:
+      - "FreeRADIUS service: {{ radius_status.stdout }}"
+      - "Automatic startup: {{ radius_enabled.stdout }}"
+      - "FreeRADIUS deployment completed successfully."

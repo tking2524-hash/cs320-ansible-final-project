@@ -1,3 +1,8 @@
-#SPDX-License-Identifier: MIT-0
 ---
-# defaults file for roles/freeradius
+radius_test_user: finalradius
+radius_test_password: "{{ vault_radius_user_password }}"
+radius_shared_secret: "{{ vault_radius_shared_secret }}"
+
+radius_client_ip: 127.0.0.1
+radius_auth_port: 1812
+radius_accounting_port: 1813

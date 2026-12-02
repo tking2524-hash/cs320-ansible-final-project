@@ -1,0 +1,9 @@
+# Managed by Ansible
+# CS320 Final Project
+
+client localhost {
+    ipaddr = {{ radius_client_ip }}
+    secret = "{{ radius_shared_secret }}"
+    require_message_authenticator = yes
+    nas_type = other
+}
