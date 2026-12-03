@@ -1,0 +1,5 @@
+---
+# Example only. Do not put real credentials in this file.
+# Create an encrypted vault.yml using ansible-vault create.
+vault_windows_user: 'YOUR_WINDOWS_USERNAME'
+vault_windows_password: 'YOUR_WINDOWS_PASSWORD'

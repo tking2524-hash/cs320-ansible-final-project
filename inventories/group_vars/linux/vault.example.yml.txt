@@ -1,0 +1,6 @@
+---
+# Example only. Do not put real credentials in this file.
+# Create an encrypted vault.yml using ansible-vault create.
+# Use distinct strong alphanumeric lab credentials.
+vault_radius_user_password: 'YOUR_RADIUS_USER_PASSWORD'
+vault_radius_shared_secret: 'YOUR_RADIUS_SHARED_SECRET'
