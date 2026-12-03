@@ -1,0 +1,7 @@
+---
+- name: Configure and enable BitLocker protection
+  hosts: windows
+  gather_facts: false
+
+  roles:
+    - windows_bitlocker

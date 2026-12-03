@@ -1,3 +1,121 @@
-#SPDX-License-Identifier: MIT-0
 ---
-# tasks file for roles/windows_bitlocker
+- name: Verify TPM readiness and encryption status
+  ansible.windows.win_powershell:
+    error_action: stop
+    script: |
+      $Ansible.Changed = $false
+      $tpm = Get-Tpm
+      $volume = Get-BitLockerVolume -MountPoint "C:"
+
+      if (-not $tpm.TpmPresent -or -not $tpm.TpmReady) {
+        throw "TPM is not ready."
+      }
+
+      if ($volume.VolumeStatus -ne 'FullyEncrypted') {
+        throw "Volume is not fully encrypted."
+      }
+
+- name: Generate recovery password protector
+  ansible.windows.win_powershell:
+    error_action: stop
+    script: |
+      $Ansible.Changed = $false
+      $volume = Get-BitLockerVolume -MountPoint "C:"
+
+      if ($volume.KeyProtector.KeyProtectorType -notcontains 'RecoveryPassword') {
+        Add-BitLockerKeyProtector `
+          -MountPoint "C:" `
+          -RecoveryPasswordProtector | Out-Null
+
+        $Ansible.Changed = $true
+      }
+  no_log: true
+
+- name: Verify recovery password protector exists
+  ansible.windows.win_powershell:
+    error_action: stop
+    script: |
+      $Ansible.Changed = $false
+      $volume = Get-BitLockerVolume -MountPoint "C:"
+
+      if ($volume.KeyProtector.KeyProtectorType -notcontains 'RecoveryPassword') {
+        throw "Recovery password protector is missing."
+      }
+
+      $volume.KeyProtector |
+        Select-Object KeyProtectorType
+  register: recovery_status
+
+- name: Display recovery protector status
+  ansible.builtin.debug:
+    var: recovery_status.output
+
+- name: Display recovery backup instructions
+  ansible.builtin.debug:
+    msg: "Back up the recovery password securely before enabling TPM protection."
+  when: not (bitlocker_recovery_backup_confirmed | bool)
+
+- name: End preparation stage until backup is confirmed
+  ansible.builtin.meta: end_play
+  when: not (bitlocker_recovery_backup_confirmed | bool)
+
+- name: Configure TPM protector
+  ansible.windows.win_powershell:
+    error_action: stop
+    script: |
+      $Ansible.Changed = $false
+      $volume = Get-BitLockerVolume -MountPoint "C:"
+
+      if ($volume.KeyProtector.KeyProtectorType -notcontains 'Tpm') {
+        Add-BitLockerKeyProtector `
+          -MountPoint "C:" `
+          -TpmProtector | Out-Null
+
+        $Ansible.Changed = $true
+      }
+  become: true
+  become_method: runas
+  become_user: SYSTEM
+  no_log: true
+
+- name: Enable BitLocker protection
+  ansible.windows.win_powershell:
+    error_action: stop
+    script: |
+      $Ansible.Changed = $false
+      $volume = Get-BitLockerVolume -MountPoint "C:"
+
+      if ($volume.ProtectionStatus -ne 'On') {
+        Resume-BitLocker -MountPoint "C:" | Out-Null
+        $Ansible.Changed = $true
+      }
+  become: true
+  become_method: runas
+  become_user: SYSTEM
+  no_log: true
+
+- name: Verify BitLocker protection
+  ansible.windows.win_powershell:
+    error_action: stop
+    script: |
+      $Ansible.Changed = $false
+      $volume = Get-BitLockerVolume -MountPoint "C:"
+
+      $volume | Select-Object MountPoint,
+        VolumeStatus,
+        ProtectionStatus,
+        EncryptionPercentage
+
+      if ($volume.ProtectionStatus -ne 'On') {
+        throw "BitLocker protection is not enabled."
+      }
+
+      if ($volume.KeyProtector.KeyProtectorType -notcontains 'Tpm' -or
+          $volume.KeyProtector.KeyProtectorType -notcontains 'RecoveryPassword') {
+        throw "Required key protectors are missing."
+      }
+  register: bitlocker_status
+
+- name: Display final BitLocker status
+  ansible.builtin.debug:
+    var: bitlocker_status.output

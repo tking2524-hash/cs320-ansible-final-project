@@ -1,3 +1,3 @@
-#SPDX-License-Identifier: MIT-0
 ---
-# defaults file for roles/windows_bitlocker
+bitlocker_mount_point: "C:"
+bitlocker_recovery_backup_confirmed: false
